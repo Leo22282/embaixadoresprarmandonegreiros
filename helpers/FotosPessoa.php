@@ -4,6 +4,21 @@ require_once __DIR__ . '/../validators/ValidadorImagem.php';
 
 class FotosPessoa
 {
+    public static function uploadRecebido(array $arquivos): ?array
+    {
+        foreach (['foto_camera', 'foto'] as $campo) {
+            $arquivo = $arquivos[$campo] ?? null;
+            if ($arquivo !== null && !is_array($arquivo)) {
+                throw new RuntimeException('Arquivo de imagem inválido.');
+            }
+            if (is_array($arquivo) && ($arquivo['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                return $arquivo;
+            }
+        }
+
+        return null;
+    }
+
     public static function salvar(array $arquivo, string $diretorioImagens): string
     {
         $extensao = ValidadorImagem::validar($arquivo);

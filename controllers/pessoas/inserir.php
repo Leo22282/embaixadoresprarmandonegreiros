@@ -36,16 +36,17 @@ if (!in_array($tipo, ['responsavel', 'embaixador', 'conselheiro'], true)) {
     exit;
 }
 
-if (isset($_FILES['foto']) && ($_FILES['foto']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
-    try {
-        if ($_FILES['foto']['error'] !== UPLOAD_ERR_OK) {
+try {
+    $arquivoFoto = FotosPessoa::uploadRecebido($_FILES);
+    if ($arquivoFoto !== null) {
+        if ($arquivoFoto['error'] !== UPLOAD_ERR_OK) {
             throw new RuntimeException('O envio da foto falhou.');
         }
-        $fotoNova = FotosPessoa::salvar($_FILES['foto'], $pastaImagens);
-    } catch (Throwable $erro) {
-        header('Location: ../../index.php?pagina=inserir_pessoa&erro=foto');
-        exit;
+        $fotoNova = FotosPessoa::salvar($arquivoFoto, $pastaImagens);
     }
+} catch (Throwable $erro) {
+    header('Location: ../../index.php?pagina=inserir_pessoa&erro=foto');
+    exit;
 }
 
 $idUsuario = $_SESSION['id_usuario'] ?? null;

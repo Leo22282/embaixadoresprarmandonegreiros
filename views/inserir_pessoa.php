@@ -180,8 +180,17 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
             </div>
 
             <div class="col-md-6">
-                <label for="foto" class="form-label">Foto</label>
-                <input type="file" class="form-control" id="foto" name="foto" accept="image/*">
+                <label class="form-label">Como deseja adicionar a foto?</label>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-primary" id="escolher-foto">
+                        <i class="bi bi-image"></i> Escolher imagem
+                    </button>
+                    <button type="button" class="btn btn-outline-primary" id="tirar-foto">
+                        <i class="bi bi-camera"></i> Abrir câmera
+                    </button>
+                </div>
+                <input type="file" class="d-none" id="foto" name="foto" accept="image/*">
+                <input type="file" class="d-none" id="foto-camera" name="foto_camera" accept="image/*" capture="environment">
                 <div class="form-text">JPEG, PNG, GIF ou WebP. Tamanho máximo: 5 MB.</div>
                 <img
                     id="previsualizacao-foto"
@@ -191,7 +200,7 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
                     width="120"
                     height="120"
                 >
-                <div class="form-text">No Android, o seletor do dispositivo pode oferecer câmera e galeria.</div>
+                <div class="form-text">Escolha uma imagem do dispositivo ou abra a câmera para tirar uma foto.</div>
                 <?php if (!empty($foto)): ?>
                     <div class="d-flex align-items-center gap-3 mt-2">
                         <label class="form-check-label">
@@ -243,13 +252,15 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
 <script>
     (function () {
         const fotoInput = document.getElementById('foto');
+        const cameraInput = document.getElementById('foto-camera');
+        const escolherFoto = document.getElementById('escolher-foto');
+        const tirarFoto = document.getElementById('tirar-foto');
         const preview = document.getElementById('previsualizacao-foto');
         const removerFoto = document.querySelector('[name="remover_foto"]');
         const fotoAtual = <?php echo json_encode($foto ?: null, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
         let previewUrl = null;
 
-        fotoInput.addEventListener('change', function () {
-            const arquivo = fotoInput.files[0];
+        function exibirArquivo(arquivo) {
             if (!arquivo) {
                 if (fotoAtual) {
                     preview.src = fotoAtual;
@@ -268,6 +279,28 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
             preview.classList.remove('d-none');
             if (removerFoto) {
                 removerFoto.checked = false;
+            }
+        }
+
+        escolherFoto.addEventListener('click', function () {
+            fotoInput.click();
+        });
+
+        tirarFoto.addEventListener('click', function () {
+            cameraInput.click();
+        });
+
+        fotoInput.addEventListener('change', function () {
+            if (fotoInput.files[0]) {
+                cameraInput.value = '';
+                exibirArquivo(fotoInput.files[0]);
+            }
+        });
+
+        cameraInput.addEventListener('change', function () {
+            if (cameraInput.files[0]) {
+                fotoInput.value = '';
+                exibirArquivo(cameraInput.files[0]);
             }
         });
     })();
