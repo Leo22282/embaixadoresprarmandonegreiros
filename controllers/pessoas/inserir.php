@@ -1,8 +1,11 @@
 <?php
 session_start();
 require_once '../../db/db.php';
+require_once '../../helpers/FotosPessoa.php';
+require_once '../../helpers/VinculosEmbaixadores.php';
 
 $embaixada = new Embaixada;
+$pdo = $embaixada->pdo();
 
 $nome = trim($_POST['nome'] ?? '');
 $nivelAtual = $_SESSION['nivel'] ?? '';
@@ -13,7 +16,7 @@ $dataNascimento = trim($_POST['data_nascimento'] ?? '');
 $genero = trim($_POST['genero'] ?? '');
 $status = trim($_POST['status'] ?? 'ativo');
 $observacao = trim($_POST['observacao'] ?? '');
-$idResponsavelSelecionado = (int) ($_POST['id_responsavel'] ?? 0);
+$fotoNova = null;
 
 if ($nome === '') {
     header('Location: ../../index.php?pagina=inserir_pessoa&erro=1');
@@ -24,21 +27,38 @@ if ($nivelAtual === 'responsavel') {
     $tipo = 'embaixador';
 }
 
-if ($nivelAtual !== 'admin' && $nivelAtual !== 'conselheiro' && $nivelAtual !== 'responsavel') {
+if (!in_array($nivelAtual, ['admin', 'conselheiro', 'responsavel'], true)) {
     $tipo = 'embaixador';
+}
+
+if (!in_array($tipo, ['responsavel', 'embaixador', 'conselheiro'], true)) {
+    header('Location: ../../index.php?pagina=inserir_pessoa&erro=salvar');
+    exit;
+}
+
+if (isset($_FILES['foto']) && ($_FILES['foto']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+    try {
+        if ($_FILES['foto']['error'] !== UPLOAD_ERR_OK) {
+            throw new RuntimeException('O envio da foto falhou.');
+        }
+        $fotoNova = FotosPessoa::salvar($_FILES['foto'], $pastaImagens);
+    } catch (Throwable $erro) {
+        header('Location: ../../index.php?pagina=inserir_pessoa&erro=foto');
+        exit;
+    }
 }
 
 $idUsuario = $_SESSION['id_usuario'] ?? null;
 
-$sql = "INSERT INTO pessoas (id_usuario, nome, tipo, telefone, email, data_nascimento, genero, status, observacao)
-        VALUES (:id_usuario, :nome, :tipo, :telefone, :email, :data_nascimento, :genero, :status, :observacao)";
-
-$pdo = $embaixada->pdo();
-
 try {
     $pdo->beginTransaction();
 
-    $stmt = $pdo->prepare($sql);
+    $stmt = $pdo->prepare("
+        INSERT INTO pessoas
+            (id_usuario, nome, tipo, telefone, email, data_nascimento, genero, status, observacao, foto)
+        VALUES
+            (:id_usuario, :nome, :tipo, :telefone, :email, :data_nascimento, :genero, :status, :observacao, :foto)
+    ");
     $stmt->execute([
         ':id_usuario' => $idUsuario,
         ':nome' => $nome,
@@ -49,73 +69,85 @@ try {
         ':genero' => $genero !== '' ? $genero : null,
         ':status' => $status,
         ':observacao' => $observacao,
+        ':foto' => $fotoNova,
     ]);
 
-    $deveVincularResponsavel = $nivelAtual === 'responsavel'
-        || $nivelAtual === 'conselheiro'
-        || ($nivelAtual === 'admin' && $tipo === 'embaixador' && $idResponsavelSelecionado > 0);
+    $idPessoa = (int) $pdo->lastInsertId();
+    $gerenciaVinculos = in_array($nivelAtual, ['admin', 'conselheiro'], true)
+        && isset($_POST['gerenciar_vinculos']);
 
-    if ($deveVincularResponsavel) {
-        $idEmbaixador = (int) $pdo->lastInsertId();
-        $pessoaCriada = $pdo->prepare(
-            'SELECT id_pessoa FROM pessoas
-             WHERE id_pessoa = :id_pessoa AND nome = :nome AND tipo = :tipo'
-        );
-        $pessoaCriada->execute([
-            ':id_pessoa' => $idEmbaixador,
-            ':nome' => $nome,
-            ':tipo' => $tipo,
+    if ($tipo === 'embaixador' && $nivelAtual === 'responsavel') {
+        $idResponsavel = (int) ($_SESSION['id_pessoa'] ?? 0);
+        $pessoaResponsavel = $pdo->prepare("
+            SELECT id_pessoa
+            FROM pessoas
+            WHERE id_pessoa = :id_pessoa
+              AND id_usuario = :id_usuario
+              AND tipo IN ('responsavel', 'conselheiro')
+            LIMIT 1
+        ");
+        $pessoaResponsavel->execute([
+            ':id_pessoa' => $idResponsavel,
+            ':id_usuario' => $idUsuario,
         ]);
-
-        if (!$pessoaCriada->fetch()) {
-            throw new RuntimeException('O cadastro criado não foi localizado.');
-        }
-
-        if ($nivelAtual === 'responsavel') {
-            $pessoaResponsavel = $pdo->prepare(
-                'SELECT id_pessoa FROM pessoas
-                 WHERE id_usuario = :id_usuario AND id_pessoa <> :id_embaixador
-                 LIMIT 1'
-            );
+        if (!$pessoaResponsavel->fetchColumn()) {
+            $pessoaResponsavel = $pdo->prepare("
+                SELECT id_pessoa
+                FROM pessoas
+                WHERE id_usuario = :id_usuario
+                  AND id_pessoa <> :id_embaixador
+                  AND tipo IN ('responsavel', 'conselheiro')
+                ORDER BY id_pessoa ASC
+                LIMIT 1
+            ");
             $pessoaResponsavel->execute([
                 ':id_usuario' => $idUsuario,
-                ':id_embaixador' => $idEmbaixador,
-            ]);
-            $idResponsavel = (int) ($pessoaResponsavel->fetchColumn() ?: 0);
-        } else {
-            $pessoaResponsavel = $pdo->prepare(
-                'SELECT pessoas.id_pessoa
-                 FROM pessoas
-                 LEFT JOIN usuarios ON usuarios.id_usuario = pessoas.id_usuario
-                 WHERE pessoas.id_pessoa = :id_responsavel
-                   AND pessoas.status = \'ativo\'
-                   AND (pessoas.tipo IN (\'responsavel\', \'conselheiro\')
-                        OR usuarios.nivel IN (\'responsavel\', \'conselheiro\'))'
-            );
-            $pessoaResponsavel->execute([
-                ':id_responsavel' => $idResponsavelSelecionado,
+                ':id_embaixador' => $idPessoa,
             ]);
             $idResponsavel = (int) ($pessoaResponsavel->fetchColumn() ?: 0);
         }
 
-        if ($idEmbaixador <= 0 || $idResponsavel <= 0) {
-            throw new RuntimeException('Não foi possível identificar os cadastros envolvidos no vínculo.');
+        if ($idResponsavel <= 0) {
+            throw new DomainException('Não foi possível identificar o perfil do responsável.');
         }
 
-        $vinculoSql = "INSERT INTO responsavel_embaixador (id_responsavel, id_embaixador, relacionamento, ativo) VALUES (:id_responsavel, :id_embaixador, 'responsavel', 1)";
-        $vinculoStmt = $pdo->prepare($vinculoSql);
-        $vinculoStmt->execute([
-            ':id_responsavel' => $idResponsavel,
-            ':id_embaixador' => $idEmbaixador,
-        ]);
+        VinculosEmbaixadores::validarResponsaveis($pdo, [$idResponsavel], $idPessoa);
+        VinculosEmbaixadores::sincronizarResponsaveis($pdo, $idPessoa, [$idResponsavel]);
+    } elseif ($tipo === 'embaixador' && $gerenciaVinculos) {
+        $idsResponsaveis = VinculosEmbaixadores::normalizarIds($_POST['id_responsaveis'] ?? []);
+        if ($nivelAtual === 'conselheiro' && empty($idsResponsaveis)) {
+            throw new DomainException('Selecione pelo menos um responsável, conselheiro ou admin.');
+        }
+        VinculosEmbaixadores::validarResponsaveis($pdo, $idsResponsaveis, $idPessoa);
+        VinculosEmbaixadores::sincronizarResponsaveis($pdo, $idPessoa, $idsResponsaveis);
+    }
+
+    $podeGerenciarEmbaixadores = $gerenciaVinculos
+        && ($tipo !== 'embaixador' || $nivelAtual === 'admin');
+    if ($podeGerenciarEmbaixadores) {
+        $idsEmbaixadores = VinculosEmbaixadores::normalizarIds($_POST['id_embaixadores'] ?? []);
+        VinculosEmbaixadores::validarEmbaixadores($pdo, $idsEmbaixadores, $idPessoa);
+        VinculosEmbaixadores::sincronizarEmbaixadores($pdo, $idPessoa, $idsEmbaixadores);
     }
 
     $pdo->commit();
+} catch (DomainException $erro) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    if ($fotoNova !== null) {
+        FotosPessoa::remover($fotoNova, $pastaImagens);
+    }
+    header('Location: ../../index.php?pagina=inserir_pessoa&erro=responsavel');
+    exit;
 } catch (Throwable $erro) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-
+    if ($fotoNova !== null) {
+        FotosPessoa::remover($fotoNova, $pastaImagens);
+    }
+    error_log('Erro ao inserir pessoa: ' . $erro->getMessage());
     header('Location: ../../index.php?pagina=inserir_pessoa&erro=salvar');
     exit;
 }

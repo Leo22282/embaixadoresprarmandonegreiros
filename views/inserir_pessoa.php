@@ -1,10 +1,14 @@
 <?php
+require_once __DIR__ . '/../helpers/VinculosEmbaixadores.php';
+
 $nivelAtual = $_SESSION['nivel'] ?? 'embaixador';
 $acao = 'controllers/pessoas/inserir.php';
-$idPessoa = $_GET['id'] ?? null;
+$idPessoa = isset($_GET['id']) ? (int) $_GET['id'] : null;
+$dadosPessoa = null;
+$nivelVinculoPessoa = $nivelAtual;
 
 if ($idPessoa) {
-    $dadosPessoa = $embaixada->list("SELECT * FROM pessoas WHERE id_pessoa = " . (int)$idPessoa);
+    $dadosPessoa = $embaixada->list("SELECT * FROM pessoas WHERE id_pessoa = " . $idPessoa);
     $dadosPessoa = $dadosPessoa[0] ?? null;
     if ($dadosPessoa) {
         $acao = 'controllers/pessoas/editar.php';
@@ -16,6 +20,15 @@ if ($idPessoa) {
         $genero = $dadosPessoa['genero'] ?? '';
         $status = $dadosPessoa['status'] ?? 'ativo';
         $observacao = $dadosPessoa['observacao'] ?? '';
+        $foto = $dadosPessoa['foto'] ?? null;
+
+        if (!empty($dadosPessoa['id_usuario'])) {
+            $consultaNivelVinculo = $embaixada->pdo()->prepare(
+                'SELECT nivel FROM usuarios WHERE id_usuario = :id_usuario'
+            );
+            $consultaNivelVinculo->execute([':id_usuario' => $dadosPessoa['id_usuario']]);
+            $nivelVinculoPessoa = $consultaNivelVinculo->fetchColumn() ?: '';
+        }
     }
 }
 
@@ -28,38 +41,26 @@ if (!isset($nome)) {
     $genero = '';
     $status = 'ativo';
     $observacao = '';
+    $foto = null;
 }
 
 $permiteAlterarTipo = ($nivelAtual === 'admin' || $nivelAtual === 'conselheiro');
 $tipoEscolhido = $nivelAtual === 'responsavel' ? 'embaixador' : ($tipo ?? 'embaixador');
-$responsaveis = [];
-$idResponsavelSelecionado = 0;
-$permiteSelecionarResponsavel = in_array($nivelAtual, ['admin', 'conselheiro'], true);
-
-if ($permiteSelecionarResponsavel) {
-    $responsaveis = $embaixada->list(
-        "SELECT DISTINCT pessoas.id_pessoa, pessoas.nome
-         FROM pessoas
-         LEFT JOIN usuarios ON usuarios.id_usuario = pessoas.id_usuario
-         WHERE pessoas.status = 'ativo'
-           AND pessoas.id_pessoa <> " . (int) $idPessoa . "
-           AND (pessoas.tipo IN ('responsavel', 'conselheiro')
-                OR usuarios.nivel IN ('responsavel', 'conselheiro'))
-         ORDER BY pessoas.nome ASC"
-    );
-
-    if ($idPessoa && $tipoEscolhido === 'embaixador') {
-        $consultaResponsavelAtual = $embaixada->pdo()->prepare(
-            "SELECT id_responsavel
-             FROM responsavel_embaixador
-             WHERE id_embaixador = :id_embaixador AND ativo = 1
-             ORDER BY id_relacao ASC
-             LIMIT 1"
-        );
-        $consultaResponsavelAtual->execute([':id_embaixador' => (int) $idPessoa]);
-        $idResponsavelSelecionado = (int) ($consultaResponsavelAtual->fetchColumn() ?: 0);
-    }
-}
+$permiteGerenciarVinculos = in_array($nivelAtual, ['admin', 'conselheiro'], true);
+$responsaveis = $permiteGerenciarVinculos
+    ? VinculosEmbaixadores::listarResponsaveis($embaixada->pdo(), (int) $idPessoa)
+    : [];
+$embaixadoresVinculaveis = $permiteGerenciarVinculos
+    ? VinculosEmbaixadores::listarEmbaixadores($embaixada->pdo(), (int) $idPessoa)
+    : [];
+$responsaveisSelecionados = $idPessoa
+    ? VinculosEmbaixadores::idsResponsaveis($embaixada->pdo(), (int) $idPessoa)
+    : [];
+$embaixadoresSelecionados = $idPessoa
+    ? VinculosEmbaixadores::idsEmbaixadores($embaixada->pdo(), (int) $idPessoa)
+    : [];
+$mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheiro'], true)
+    || ($nivelVinculoPessoa === 'admin' && $tipoEscolhido === 'embaixador');
 ?>
 
 <div class="card p-4">
@@ -72,14 +73,19 @@ if ($permiteSelecionarResponsavel) {
     </div>
 
     <?php if (($_GET['erro'] ?? '') === 'responsavel'): ?>
-        <div class="alert alert-danger">O responsável selecionado não está ativo ou não pode ser vinculado. Revise a seleção.</div>
+        <div class="alert alert-danger">Um ou mais perfis selecionados não estão ativos ou não podem ser vinculados. Revise as seleções.</div>
+    <?php elseif (($_GET['erro'] ?? '') === 'foto'): ?>
+        <div class="alert alert-danger">Não foi possível enviar a foto. Use uma imagem JPEG, PNG, GIF ou WebP de até 5 MB.</div>
     <?php elseif (($_GET['erro'] ?? '') === 'salvar'): ?>
         <div class="alert alert-danger">Não foi possível salvar as alterações. Tente novamente.</div>
     <?php endif; ?>
 
-    <form action="<?php echo $acao; ?>" method="post">
+    <form action="<?php echo $acao; ?>" method="post" enctype="multipart/form-data">
         <?php if ($idPessoa): ?>
-            <input type="hidden" name="id" value="<?php echo (int)$idPessoa; ?>">
+            <input type="hidden" name="id" value="<?php echo $idPessoa; ?>">
+        <?php endif; ?>
+        <?php if ($permiteGerenciarVinculos): ?>
+            <input type="hidden" name="gerenciar_vinculos" value="1">
         <?php endif; ?>
 
         <div class="row g-3">
@@ -102,28 +108,41 @@ if ($permiteSelecionarResponsavel) {
                 <?php endif; ?>
             </div>
 
-            <?php if ($permiteSelecionarResponsavel): ?>
-                <div class="col-md-6<?php echo $tipoEscolhido !== 'embaixador' ? ' d-none' : ''; ?>" id="campo-responsavel">
-                    <label for="id_responsavel" class="form-label">Responsável ou conselheiro</label>
+            <?php if ($permiteGerenciarVinculos): ?>
+                <div class="col-md-6<?php echo $tipoEscolhido !== 'embaixador' ? ' d-none' : ''; ?>" id="campo-responsaveis">
+                    <label for="id_responsaveis" class="form-label">Responsáveis, conselheiros ou admins</label>
                     <select
                         class="form-select"
-                        id="id_responsavel"
-                        name="id_responsavel"
+                        id="id_responsaveis"
+                        name="id_responsaveis[]"
+                        multiple
+                        size="6"
                         data-obrigatorio="<?php echo $nivelAtual === 'conselheiro' ? '1' : '0'; ?>"
-                        <?php echo $nivelAtual === 'conselheiro' ? 'required' : ''; ?>
+                        <?php echo $nivelAtual === 'conselheiro' && $tipoEscolhido === 'embaixador' ? 'required' : ''; ?>
                     >
-                        <option value=""><?php echo $nivelAtual === 'conselheiro' ? 'Selecione o responsável' : 'Sem vínculo'; ?></option>
                         <?php foreach ($responsaveis as $responsavel): ?>
-                            <option value="<?php echo (int) $responsavel['id_pessoa']; ?>" <?php echo $idResponsavelSelecionado === (int) $responsavel['id_pessoa'] ? 'selected' : ''; ?>>
-                                <?php echo htmlspecialchars($responsavel['nome']); ?>
+                            <option value="<?php echo (int) $responsavel['id_pessoa']; ?>" <?php echo in_array((int) $responsavel['id_pessoa'], $responsaveisSelecionados, true) ? 'selected' : ''; ?>>
+                                <?php echo htmlspecialchars($responsavel['nome'] . ($responsavel['status'] === 'ativo' ? '' : ' (inativo)'), ENT_QUOTES, 'UTF-8'); ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
                     <div class="form-text">
                         <?php echo $nivelAtual === 'conselheiro'
-                            ? 'Selecione um responsável ou conselheiro para vincular o embaixador.'
-                            : 'Opcional. Escolha um responsável ou conselheiro para vincular o embaixador.'; ?>
+                            ? 'Selecione pelo menos um responsável, conselheiro ou admin.'
+                            : 'Use Ctrl (Windows) ou Command (Mac) para selecionar mais de uma pessoa. A seleção é opcional.'; ?>
                     </div>
+                </div>
+
+                <div class="col-md-6<?php echo $mostrarCampoEmbaixadores ? '' : ' d-none'; ?>" id="campo-embaixadores">
+                    <label for="id_embaixadores" class="form-label">Embaixadores vinculados</label>
+                    <select class="form-select" id="id_embaixadores" name="id_embaixadores[]" multiple size="6">
+                        <?php foreach ($embaixadoresVinculaveis as $embaixador): ?>
+                            <option value="<?php echo (int) $embaixador['id_pessoa']; ?>" <?php echo in_array((int) $embaixador['id_pessoa'], $embaixadoresSelecionados, true) ? 'selected' : ''; ?>>
+                                <?php echo htmlspecialchars($embaixador['nome'] . ($embaixador['status'] === 'ativo' ? '' : ' (inativo)'), ENT_QUOTES, 'UTF-8'); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <div class="form-text">Selecione todos os embaixadores vinculados a este perfil. Deixe vazio para remover os vínculos atuais.</div>
                 </div>
             <?php endif; ?>
 
@@ -160,6 +179,21 @@ if ($permiteSelecionarResponsavel) {
                 </select>
             </div>
 
+            <div class="col-md-6">
+                <label for="foto" class="form-label">Foto</label>
+                <input type="file" class="form-control" id="foto" name="foto" accept="image/jpeg,image/png,image/gif,image/webp">
+                <div class="form-text">JPEG, PNG, GIF ou WebP. Tamanho máximo: 5 MB.</div>
+                <?php if (!empty($foto)): ?>
+                    <div class="d-flex align-items-center gap-3 mt-2">
+                        <img src="<?php echo htmlspecialchars($foto, ENT_QUOTES, 'UTF-8'); ?>" alt="Foto atual de <?php echo htmlspecialchars($nome, ENT_QUOTES, 'UTF-8'); ?>" class="rounded object-fit-cover" width="72" height="72">
+                        <label class="form-check-label">
+                            <input type="checkbox" class="form-check-input" name="remover_foto" value="1">
+                            Remover foto atual
+                        </label>
+                    </div>
+                <?php endif; ?>
+            </div>
+
             <div class="col-12">
                 <label for="observacao" class="form-label">Observação</label>
                 <textarea class="form-control" id="observacao" name="observacao" rows="4"><?php echo htmlspecialchars($observacao); ?></textarea>
@@ -173,21 +207,27 @@ if ($permiteSelecionarResponsavel) {
     </form>
 </div>
 
-<?php if ($permiteSelecionarResponsavel): ?>
+<?php if ($permiteGerenciarVinculos): ?>
     <script>
         (function () {
             const tipo = document.getElementById('tipo');
-            const campoResponsavel = document.getElementById('campo-responsavel');
-            const responsavel = document.getElementById('id_responsavel');
+            const campoResponsaveis = document.getElementById('campo-responsaveis');
+            const responsaveis = document.getElementById('id_responsaveis');
+            const campoEmbaixadores = document.getElementById('campo-embaixadores');
 
-            function atualizarCampoResponsavel() {
-                const mostrar = tipo.value === 'embaixador';
-                campoResponsavel.classList.toggle('d-none', !mostrar);
-                responsavel.required = mostrar && responsavel.dataset.obrigatorio === '1';
+            function atualizarCamposVinculos() {
+                const mostrarResponsaveis = tipo.value === 'embaixador';
+                const mostrarEmbaixadores = tipo.value === 'responsavel'
+                    || tipo.value === 'conselheiro'
+                    || (<?php echo json_encode($nivelVinculoPessoa === 'admin'); ?> && tipo.value === 'embaixador');
+
+                campoResponsaveis.classList.toggle('d-none', !mostrarResponsaveis);
+                responsaveis.required = mostrarResponsaveis && responsaveis.dataset.obrigatorio === '1';
+                campoEmbaixadores.classList.toggle('d-none', !mostrarEmbaixadores);
             }
 
-            tipo.addEventListener('change', atualizarCampoResponsavel);
-            atualizarCampoResponsavel();
+            tipo.addEventListener('change', atualizarCamposVinculos);
+            atualizarCamposVinculos();
         })();
     </script>
 <?php endif; ?>

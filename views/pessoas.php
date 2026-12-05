@@ -85,6 +85,7 @@ $dataReferenciaCategoria = date('Y-m-d');
                 <thead>
                     <tr>
                         <th>#</th>
+                        <th>Foto</th>
                         <th>Nome</th>
                         <th>Nascimento</th>
                         <th>Tipo</th>
@@ -98,7 +99,7 @@ $dataReferenciaCategoria = date('Y-m-d');
                 <tbody>
                     <?php if (empty($pessoas)): ?>
                         <tr>
-                            <td colspan="9" class="text-center text-muted py-4">Nenhum cadastro encontrado para este perfil.</td>
+                            <td colspan="10" class="text-center text-muted py-4">Nenhum cadastro encontrado para este perfil.</td>
                         </tr>
                     <?php else: ?>
                         <?php foreach ($pessoas as $index => $pessoa): ?>
@@ -121,6 +122,19 @@ $dataReferenciaCategoria = date('Y-m-d');
                             ?>
                             <tr data-tipo="<?php echo htmlspecialchars($tipoPessoa, ENT_QUOTES, 'UTF-8'); ?>" data-categoria="<?php echo htmlspecialchars($categoriaFiltro, ENT_QUOTES, 'UTF-8'); ?>">
                                 <td class="sequencial"><?php echo $index + 1; ?></td>
+                                <td>
+                                    <?php if (!empty($pessoa['foto'])): ?>
+                                        <img
+                                            src="<?php echo htmlspecialchars($pessoa['foto'], ENT_QUOTES, 'UTF-8'); ?>"
+                                            alt="Foto de <?php echo htmlspecialchars($pessoa['nome'] ?? '', ENT_QUOTES, 'UTF-8'); ?>"
+                                            class="rounded object-fit-cover"
+                                            width="44"
+                                            height="44"
+                                        >
+                                    <?php else: ?>
+                                        <span class="text-muted"><i class="bi bi-person-circle fs-4"></i></span>
+                                    <?php endif; ?>
+                                </td>
                                 <td><?php echo htmlspecialchars($pessoa['nome'] ?? ''); ?></td>
                                 <td><?php echo htmlspecialchars($dataNascimentoFormatada, ENT_QUOTES, 'UTF-8'); ?></td>
                                 <td><?php echo htmlspecialchars(ucfirst(str_replace('_', ' ', $tipoPessoa))) ?: '-'; ?></td>
@@ -143,7 +157,7 @@ $dataReferenciaCategoria = date('Y-m-d');
                             </tr>
                         <?php endforeach; ?>
                         <tr id="filtro-sem-resultados" class="d-none">
-                            <td colspan="9" class="text-center text-muted py-4">Nenhuma pessoa corresponde aos filtros.</td>
+                            <td colspan="10" class="text-center text-muted py-4">Nenhuma pessoa corresponde aos filtros.</td>
                         </tr>
                     <?php endif; ?>
                 </tbody>

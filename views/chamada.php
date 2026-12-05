@@ -25,7 +25,7 @@ $chamadaSalva = $chamada !== false;
 
 if ($chamadaSalva) {
     $consultaPessoas = $pdo->prepare("
-        SELECT cp.id_pessoa, cp.nome_pessoa AS nome, cp.tipo_pessoa AS tipo, cp.presente, p.data_nascimento, 1 AS ja_salvo
+        SELECT cp.id_pessoa, cp.nome_pessoa AS nome, cp.tipo_pessoa AS tipo, cp.presente, p.data_nascimento, p.foto, 1 AS ja_salvo
         FROM chamada_presencas cp
         LEFT JOIN pessoas p ON p.id_pessoa = cp.id_pessoa
         WHERE cp.id_chamada = :id_chamada
@@ -39,7 +39,7 @@ if ($chamadaSalva) {
     }
 
     $pessoasAtivas = $pdo->query("
-        SELECT id_pessoa, nome, tipo, data_nascimento, 0 AS presente, 0 AS ja_salvo
+        SELECT id_pessoa, nome, tipo, data_nascimento, foto, 0 AS presente, 0 AS ja_salvo
         FROM pessoas
         WHERE status = 'ativo' AND tipo = 'embaixador'
     ")->fetchAll();
@@ -55,7 +55,7 @@ if ($chamadaSalva) {
     });
 } else {
     $pessoas = $embaixada->list("
-        SELECT id_pessoa, nome, tipo, data_nascimento, 0 AS presente, 0 AS ja_salvo
+        SELECT id_pessoa, nome, tipo, data_nascimento, foto, 0 AS presente, 0 AS ja_salvo
         FROM pessoas
         WHERE status = 'ativo' AND tipo = 'embaixador'
         ORDER BY nome ASC
@@ -278,6 +278,15 @@ $quantidadePresentes = count(array_filter($pessoas, function ($pessoa) {
                         <input type="hidden" name="participantes[]" value="<?php echo $idPessoa; ?>">
                         <input class="form-check-input attendance-checkbox" type="checkbox" name="presentes[]" value="<?php echo $idPessoa; ?>" aria-label="Marcar <?php echo $nome; ?> como presente"<?php echo $presente ? ' checked' : ''; ?>>
                         <span class="attendance-print-mark" aria-hidden="true"></span>
+                        <?php if (!empty($pessoa['foto'])): ?>
+                            <img
+                                src="<?php echo htmlspecialchars($pessoa['foto'], ENT_QUOTES, 'UTF-8'); ?>"
+                                alt=""
+                                class="rounded-circle object-fit-cover"
+                                width="36"
+                                height="36"
+                            >
+                        <?php endif; ?>
                         <span class="flex-grow-1"><?php echo $nome; ?></span>
                         <?php if ($novoNaLista): ?>
                             <span class="badge text-bg-info">Novo na lista</span>

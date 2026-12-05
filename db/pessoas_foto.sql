@@ -1,0 +1,2 @@
+ALTER TABLE pessoas
+    ADD COLUMN foto VARCHAR(255) NULL AFTER nome;
