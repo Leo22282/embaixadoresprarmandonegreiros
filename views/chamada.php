@@ -80,7 +80,6 @@ $quantidadePresentes = count(array_filter($pessoas, function ($pessoa) {
         min-height: 3.5rem;
         padding: .65rem 1rem;
         border-bottom: 1px solid #e9ecef;
-        cursor: pointer;
     }
 
     .attendance-row:last-child {
@@ -91,10 +90,138 @@ $quantidadePresentes = count(array_filter($pessoas, function ($pessoa) {
         background: #f8f9fa;
     }
 
-    .attendance-row input {
+    .attendance-presence {
+        display: flex;
+        align-items: center;
+        gap: .4rem;
+        flex: 0 0 auto;
+    }
+
+    .attendance-presence input {
         width: 1.25rem;
         height: 1.25rem;
         flex: 0 0 auto;
+    }
+
+    .attendance-photo-button {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        width: 3rem;
+        height: 3rem;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        cursor: pointer;
+    }
+
+    .attendance-photo-image,
+    .attendance-photo-placeholder {
+        width: 100%;
+        height: 100%;
+        border-radius: 50%;
+        object-fit: cover;
+    }
+
+    .attendance-photo-placeholder {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #e9ecef;
+        color: #6c757d;
+        font-size: 2rem;
+    }
+
+    .attendance-photo-camera {
+        position: absolute;
+        right: -2px;
+        bottom: -2px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.35rem;
+        height: 1.35rem;
+        border-radius: 50%;
+        background: #0d6efd;
+        color: #fff;
+        font-size: .75rem;
+    }
+
+    .attendance-photo-status {
+        min-width: 5rem;
+        font-size: .75rem;
+    }
+
+    .attendance-photo-status:empty {
+        display: none;
+    }
+
+    .attendance-photo-button:disabled {
+        opacity: .6;
+        cursor: wait;
+    }
+
+    #attendance-list.attendance-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+        gap: .75rem;
+        padding: .75rem;
+    }
+
+    .attendance-grid .attendance-row {
+        min-height: 14rem;
+        flex-direction: column;
+        align-items: center;
+        gap: .45rem;
+        padding: 1rem .75rem;
+        border: 1px solid #dee2e6;
+        border-radius: .75rem;
+        text-align: center;
+    }
+
+    .attendance-grid .attendance-row.is-present {
+        border-color: #198754;
+        background: #f0fff4;
+    }
+
+    .attendance-grid .attendance-photo-button {
+        width: 6rem;
+        height: 6rem;
+        order: 1;
+    }
+
+    .attendance-grid .attendance-photo-placeholder {
+        font-size: 4rem;
+    }
+
+    .attendance-grid .attendance-name {
+        min-height: 2.5rem;
+        flex-grow: 0 !important;
+        font-weight: 600;
+        order: 2;
+    }
+
+    .attendance-grid .attendance-badges {
+        order: 3;
+    }
+
+    .attendance-grid .attendance-presence {
+        margin-top: auto;
+        order: 4;
+    }
+
+    .attendance-grid .attendance-photo-status {
+        order: 5;
+    }
+
+    .attendance-badges {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: .35rem;
     }
 
     .attendance-print-mark {
@@ -128,8 +255,36 @@ $quantidadePresentes = count(array_filter($pessoas, function ($pessoa) {
             break-inside: avoid;
         }
 
+        #attendance-list.attendance-grid {
+            display: block;
+            padding: 0;
+        }
+
+        .attendance-grid .attendance-row {
+            min-height: 2.8rem;
+            flex-direction: row;
+            align-items: center;
+            gap: 1rem;
+            padding: .65rem 1rem;
+            border: 0;
+            border-bottom: 1px solid #e9ecef;
+            border-radius: 0;
+            text-align: left;
+        }
+
+        .attendance-grid .attendance-photo-button {
+            width: 3rem;
+            height: 3rem;
+        }
+
+        .attendance-grid .attendance-name {
+            min-height: 0;
+            flex-grow: 1 !important;
+            font-weight: 400;
+        }
+
         .attendance-row input,
-        .attendance-row input[name="participantes[]"] {
+        .attendance-presence {
             display: none;
         }
 
@@ -252,13 +407,21 @@ $quantidadePresentes = count(array_filter($pessoas, function ($pessoa) {
             <span class="input-group-text"><i class="bi bi-search"></i></span>
             <input type="search" class="form-control" id="attendance-search" placeholder="Buscar pessoa pelo nome" aria-label="Buscar pessoa pelo nome">
         </div>
+        <div class="btn-group" role="group" aria-label="Modo de exibição da chamada">
+            <button type="button" class="btn btn-outline-primary active" data-attendance-view="list" aria-pressed="true">
+                <i class="bi bi-list-ul"></i> Lista
+            </button>
+            <button type="button" class="btn btn-outline-primary" data-attendance-view="grid" aria-pressed="false">
+                <i class="bi bi-grid-3x3-gap"></i> Carômetro
+            </button>
+        </div>
         <button type="button" class="btn btn-outline-success" id="mark-all">Marcar todos</button>
         <button type="button" class="btn btn-outline-secondary" id="clear-all">Limpar marcações</button>
     </div>
 
     <div class="card mb-3">
         <div class="card-header bg-white d-flex justify-content-between align-items-center">
-            <strong>Lista de participantes</strong>
+            <strong>Participantes</strong>
             <span class="text-muted small"><?php echo count($pessoas); ?> pessoa(s)</span>
         </div>
         <div id="attendance-list">
@@ -274,26 +437,51 @@ $quantidadePresentes = count(array_filter($pessoas, function ($pessoa) {
                     $novoNaLista = $chamadaSalva && (int) $pessoa['ja_salvo'] === 0;
                     $categoria = obterCategoriaEmbaixador($pessoa['data_nascimento'] ?? null, $dataChamada);
                     ?>
-                    <label class="attendance-row<?php echo $presente ? ' is-present' : ''; ?>" data-name="<?php echo $nome; ?>">
+                    <div class="attendance-row<?php echo $presente ? ' is-present' : ''; ?>" data-name="<?php echo $nome; ?>">
                         <input type="hidden" name="participantes[]" value="<?php echo $idPessoa; ?>">
-                        <input class="form-check-input attendance-checkbox" type="checkbox" name="presentes[]" value="<?php echo $idPessoa; ?>" aria-label="Marcar <?php echo $nome; ?> como presente"<?php echo $presente ? ' checked' : ''; ?>>
                         <span class="attendance-print-mark" aria-hidden="true"></span>
-                        <?php if (!empty($pessoa['foto'])): ?>
-                            <img
-                                src="<?php echo htmlspecialchars($pessoa['foto'], ENT_QUOTES, 'UTF-8'); ?>"
-                                alt=""
-                                class="rounded-circle object-fit-cover"
-                                width="36"
-                                height="36"
+                        <button
+                            type="button"
+                            class="attendance-photo-button"
+                            aria-label="Tirar ou atualizar a foto de <?php echo $nome; ?>"
+                            title="Tirar ou atualizar foto"
+                        >
+                            <?php if (!empty($pessoa['foto'])): ?>
+                                <img src="<?php echo htmlspecialchars($pessoa['foto'], ENT_QUOTES, 'UTF-8'); ?>" alt="" class="attendance-photo-image">
+                            <?php else: ?>
+                                <span class="attendance-photo-placeholder"><i class="bi bi-person-circle" aria-hidden="true"></i></span>
+                            <?php endif; ?>
+                            <span class="attendance-photo-camera no-print" aria-hidden="true"><i class="bi bi-camera-fill"></i></span>
+                        </button>
+                        <input
+                            type="file"
+                            class="d-none attendance-photo-input"
+                            accept="image/*"
+                            capture="environment"
+                            data-id-pessoa="<?php echo $idPessoa; ?>"
+                            aria-label="Foto de <?php echo $nome; ?>"
+                        >
+                        <span class="attendance-photo-status no-print" aria-live="polite"></span>
+                        <div class="attendance-presence">
+                            <input
+                                id="attendance-presence-<?php echo $idPessoa; ?>"
+                                class="form-check-input attendance-checkbox"
+                                type="checkbox"
+                                name="presentes[]"
+                                value="<?php echo $idPessoa; ?>"
+                                aria-label="Marcar <?php echo $nome; ?> como presente"<?php echo $presente ? ' checked' : ''; ?>
                             >
-                        <?php endif; ?>
-                        <span class="flex-grow-1"><?php echo $nome; ?></span>
-                        <?php if ($novoNaLista): ?>
-                            <span class="badge text-bg-info">Novo na lista</span>
-                        <?php endif; ?>
-                        <span class="badge text-bg-primary"><?php echo htmlspecialchars($categoria, ENT_QUOTES, 'UTF-8'); ?></span>
-                        <span class="badge text-bg-light"><?php echo $tipo; ?></span>
-                    </label>
+                            <label for="attendance-presence-<?php echo $idPessoa; ?>" class="mb-0">Presente</label>
+                        </div>
+                        <span class="flex-grow-1 attendance-name"><?php echo $nome; ?></span>
+                        <div class="attendance-badges">
+                            <?php if ($novoNaLista): ?>
+                                <span class="badge text-bg-info">Novo na lista</span>
+                            <?php endif; ?>
+                            <span class="badge text-bg-primary"><?php echo htmlspecialchars($categoria, ENT_QUOTES, 'UTF-8'); ?></span>
+                            <span class="badge text-bg-light"><?php echo $tipo; ?></span>
+                        </div>
+                    </div>
                 <?php endforeach; ?>
             <?php endif; ?>
         </div>
@@ -315,11 +503,30 @@ $quantidadePresentes = count(array_filter($pessoas, function ($pessoa) {
         const search = document.getElementById('attendance-search');
         const rows = Array.from(document.querySelectorAll('.attendance-row'));
         const emptySearch = document.getElementById('empty-search');
+        const attendanceList = document.getElementById('attendance-list');
+        const viewButtons = Array.from(document.querySelectorAll('[data-attendance-view]'));
+        const photoInputs = Array.from(document.querySelectorAll('.attendance-photo-input'));
+        const csrfToken = document.querySelector('#attendance-form input[name="csrf_token"]').value;
 
         dateInput.addEventListener('change', function () {
             if (dateInput.value) {
                 dateInput.form.submit();
             }
+        });
+
+        function setAttendanceView(view) {
+            attendanceList.classList.toggle('attendance-grid', view === 'grid');
+            viewButtons.forEach((button) => {
+                const selected = button.dataset.attendanceView === view;
+                button.classList.toggle('active', selected);
+                button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+            });
+        }
+
+        viewButtons.forEach((button) => {
+            button.addEventListener('click', function () {
+                setAttendanceView(button.dataset.attendanceView);
+            });
         });
 
         function updateCount() {
@@ -359,6 +566,71 @@ $quantidadePresentes = count(array_filter($pessoas, function ($pessoa) {
             });
 
             emptySearch.classList.toggle('d-none', visibleCount > 0 || rows.length === 0);
+        });
+
+        photoInputs.forEach((input) => {
+            const participante = input.closest('.attendance-row');
+            const botaoFoto = participante.querySelector('.attendance-photo-button');
+            botaoFoto.addEventListener('click', function () {
+                input.click();
+            });
+
+            input.addEventListener('change', async function () {
+                const arquivo = input.files[0];
+                if (!arquivo) {
+                    return;
+                }
+
+                const statusFoto = participante.querySelector('.attendance-photo-status');
+                const dados = new FormData();
+                dados.append('id_pessoa', input.dataset.idPessoa);
+                dados.append('csrf_token', csrfToken);
+                dados.append('foto', arquivo, arquivo.name);
+
+                botaoFoto.disabled = true;
+                statusFoto.textContent = 'Enviando foto...';
+                statusFoto.classList.remove('text-danger', 'text-success');
+
+                try {
+                    const resposta = await fetch('controllers/chamada/atualizar_foto.php', {
+                        method: 'POST',
+                        headers: { Accept: 'application/json' },
+                        body: dados
+                    });
+                    let resultado;
+                    try {
+                        resultado = await resposta.json();
+                    } catch (erro) {
+                        throw new Error('O servidor não retornou uma resposta válida ao atualizar a foto.');
+                    }
+                    if (!resposta.ok || !resultado.success) {
+                        throw new Error(resultado.message || 'Não foi possível atualizar a foto.');
+                    }
+
+                    let imagem = botaoFoto.querySelector('.attendance-photo-image');
+                    if (!imagem) {
+                        imagem = document.createElement('img');
+                        imagem.className = 'attendance-photo-image';
+                        imagem.alt = '';
+                        const placeholder = botaoFoto.querySelector('.attendance-photo-placeholder');
+                        if (placeholder) {
+                            placeholder.remove();
+                        }
+                        botaoFoto.insertBefore(imagem, botaoFoto.firstChild);
+                    }
+                    imagem.src = resultado.foto;
+                    statusFoto.textContent = resultado.message;
+                    statusFoto.classList.add('text-success');
+                } catch (erro) {
+                    statusFoto.textContent = erro instanceof Error
+                        ? erro.message
+                        : 'Ocorreu um erro ao atualizar a foto.';
+                    statusFoto.classList.add('text-danger');
+                } finally {
+                    botaoFoto.disabled = false;
+                    input.value = '';
+                }
+            });
         });
     })();
 </script>
