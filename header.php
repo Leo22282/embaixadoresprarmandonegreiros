@@ -65,6 +65,11 @@
                             <a class="nav-link" href="index.php?pagina=inserir_pessoa">Cadastrar</a>
                         </li>
                     <?php endif; ?>
+                    <?php if ($nivel === 'admin' || $nivel === 'conselheiro'): ?>
+                        <li class="nav-item">
+                            <a class="nav-link" href="index.php?pagina=chamada">Chamada</a>
+                        </li>
+                    <?php endif; ?>
 
                     <?php if ($nivel === 'embaixador'): ?>
                         <li class="nav-item">

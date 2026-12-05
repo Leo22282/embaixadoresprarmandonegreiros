@@ -28,6 +28,19 @@ switch ($pagina) {
         include 'views/pessoas.php';
         break;
 
+    case 'chamada':
+        if (!isset($_SESSION['logado'])) {
+            include 'views/home.php';
+            break;
+        }
+        if (!in_array($_SESSION['nivel'] ?? '', ['admin', 'conselheiro'], true)) {
+            http_response_code(403);
+            echo '<div class="alert alert-danger">Você não tem permissão para acessar a chamada.</div>';
+            break;
+        }
+        include 'views/chamada.php';
+        break;
+
     case 'inserir_pessoa':
         if (!isset($_SESSION['logado'])) {
             include 'views/home.php';
