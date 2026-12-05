@@ -51,7 +51,11 @@ try {
         ':observacao' => $observacao,
     ]);
 
-    if ($nivelAtual === 'responsavel' || $nivelAtual === 'conselheiro') {
+    $deveVincularResponsavel = $nivelAtual === 'responsavel'
+        || $nivelAtual === 'conselheiro'
+        || ($nivelAtual === 'admin' && $tipo === 'embaixador' && $idResponsavelSelecionado > 0);
+
+    if ($deveVincularResponsavel) {
         $idEmbaixador = (int) $pdo->lastInsertId();
         $pessoaCriada = $pdo->prepare(
             'SELECT id_pessoa FROM pessoas

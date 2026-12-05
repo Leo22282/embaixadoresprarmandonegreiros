@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/../helpers/categoria_embaixador.php';
+
 $nivel = $_SESSION['nivel'] ?? 'embaixador';
 $idUsuario = $_SESSION['id_usuario'] ?? 0;
 $idPessoaAtual = $_SESSION['id_pessoa'] ?? 0;
@@ -24,6 +26,7 @@ if ($nivel === 'admin') {
 }
 
 $pessoas = $embaixada->list($sql);
+$dataReferenciaCategoria = date('Y-m-d');
 ?>
 <!-- Exibe o nome do usuário logado -->
 <h3>Olá, <?php echo ucfirst($_SESSION['nivel']) . " " . $_SESSION['nome_pessoa'] ?? 'usuário'; ?></h3>
@@ -43,6 +46,38 @@ $pessoas = $embaixada->list($sql);
     <?php endif; ?>
 </div>
 
+<div class="row g-2 mb-3">
+    <div class="col-sm-6 col-lg-4">
+        <label for="filtro-tipo-pessoa" class="form-label mb-1">Filtrar por tipo</label>
+        <select id="filtro-tipo-pessoa" class="form-select">
+            <option value="">Todos os tipos</option>
+            <option value="embaixador">Embaixador</option>
+            <option value="responsavel">Responsável</option>
+            <option value="conselheiro">Conselheiro</option>
+        </select>
+    </div>
+    <div class="col-sm-6 col-lg-4">
+        <label for="filtro-categoria-embaixador" class="form-label mb-1">Filtrar por categoria</label>
+        <select id="filtro-categoria-embaixador" class="form-select">
+            <option value="">Todas as categorias</option>
+            <option value="junior">Júnior</option>
+            <option value="adolescente">Adolescente</option>
+            <option value="juvenil">Juvenil</option>
+            <option value="fora">Fora de idade</option>
+        </select>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-body d-flex align-items-center justify-content-between">
+        <div>
+            <div class="text-muted small">Pessoas exibidas</div>
+            <div class="fs-3 fw-bold" id="pessoas-filtradas"><?php echo count($pessoas); ?></div>
+        </div>
+        <i class="bi bi-people fs-2 text-primary" aria-hidden="true"></i>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-body p-0">
         <div class="table-responsive">
@@ -51,7 +86,9 @@ $pessoas = $embaixada->list($sql);
                     <tr>
                         <th>#</th>
                         <th>Nome</th>
+                        <th>Nascimento</th>
                         <th>Tipo</th>
+                        <th>Categoria</th>
                         <th>Telefone</th>
                         <th>Email</th>
                         <th>Status</th>
@@ -61,14 +98,33 @@ $pessoas = $embaixada->list($sql);
                 <tbody>
                     <?php if (empty($pessoas)): ?>
                         <tr>
-                            <td colspan="7" class="text-center text-muted py-4">Nenhum cadastro encontrado para este perfil.</td>
+                            <td colspan="9" class="text-center text-muted py-4">Nenhum cadastro encontrado para este perfil.</td>
                         </tr>
                     <?php else: ?>
                         <?php foreach ($pessoas as $index => $pessoa): ?>
-                            <tr>
-                                <td><?php echo $index + 1; ?></td>
+                            <?php
+                            $tipoPessoa = $pessoa['tipo'] ?? '';
+                            $dataNascimento = $pessoa['data_nascimento'] ?? '';
+                            $nascimento = DateTimeImmutable::createFromFormat('!Y-m-d', $dataNascimento);
+                            $dataNascimentoFormatada = $nascimento && $nascimento->format('Y-m-d') === $dataNascimento
+                                ? $nascimento->format('d/m/Y')
+                                : '-';
+                            $categoria = $tipoPessoa === 'embaixador'
+                                ? obterCategoriaEmbaixador($pessoa['data_nascimento'] ?? null, $dataReferenciaCategoria)
+                                : '';
+                            $categoriaFiltro = [
+                                'Júnior' => 'junior',
+                                'Adolescente' => 'adolescente',
+                                'Juvenil' => 'juvenil',
+                                'Fora de idade' => 'fora',
+                            ][$categoria] ?? '';
+                            ?>
+                            <tr data-tipo="<?php echo htmlspecialchars($tipoPessoa, ENT_QUOTES, 'UTF-8'); ?>" data-categoria="<?php echo htmlspecialchars($categoriaFiltro, ENT_QUOTES, 'UTF-8'); ?>">
+                                <td class="sequencial"><?php echo $index + 1; ?></td>
                                 <td><?php echo htmlspecialchars($pessoa['nome'] ?? ''); ?></td>
-                                <td><?php echo htmlspecialchars(ucfirst(str_replace('_', ' ', $pessoa['tipo'] ?? ''))) ?: '-'; ?></td>
+                                <td><?php echo htmlspecialchars($dataNascimentoFormatada, ENT_QUOTES, 'UTF-8'); ?></td>
+                                <td><?php echo htmlspecialchars(ucfirst(str_replace('_', ' ', $tipoPessoa))) ?: '-'; ?></td>
+                                <td><?php echo $categoria !== '' ? htmlspecialchars($categoria, ENT_QUOTES, 'UTF-8') : '-'; ?></td>
                                 <td><?php echo htmlspecialchars($pessoa['telefone'] ?? '-'); ?></td>
                                 <td><?php echo htmlspecialchars($pessoa['email'] ?? '-'); ?></td>
                                 <td>
@@ -86,9 +142,47 @@ $pessoas = $embaixada->list($sql);
                                 </td>
                             </tr>
                         <?php endforeach; ?>
+                        <tr id="filtro-sem-resultados" class="d-none">
+                            <td colspan="9" class="text-center text-muted py-4">Nenhuma pessoa corresponde aos filtros.</td>
+                        </tr>
                     <?php endif; ?>
                 </tbody>
             </table>
         </div>
     </div>
+
+    <script>
+        (function () {
+            const filtroTipo = document.getElementById('filtro-tipo-pessoa');
+            const filtroCategoria = document.getElementById('filtro-categoria-embaixador');
+            const linhas = Array.from(document.querySelectorAll('tr[data-tipo]'));
+            const semResultados = document.getElementById('filtro-sem-resultados');
+            const pessoasFiltradas = document.getElementById('pessoas-filtradas');
+
+            function aplicarFiltros() {
+                const tipo = filtroTipo.value;
+                const categoria = filtroCategoria.value;
+                let visiveis = 0;
+
+                linhas.forEach((linha) => {
+                    const corresponde = (!tipo || linha.dataset.tipo === tipo)
+                        && (!categoria || linha.dataset.categoria === categoria);
+                    linha.classList.toggle('d-none', !corresponde);
+                    if (corresponde) {
+                        visiveis++;
+                        linha.querySelector('.sequencial').textContent = visiveis;
+                    }
+                });
+
+                pessoasFiltradas.textContent = visiveis;
+                if (semResultados) {
+                    semResultados.classList.toggle('d-none', visiveis > 0 || linhas.length === 0);
+                }
+            }
+
+            filtroTipo.addEventListener('change', aplicarFiltros);
+            filtroCategoria.addEventListener('change', aplicarFiltros);
+            aplicarFiltros();
+        })();
+    </script>
 </div>

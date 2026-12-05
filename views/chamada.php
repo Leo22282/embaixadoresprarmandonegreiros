@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/../helpers/categoria_embaixador.php';
+
 $dataChamada = $_GET['data'] ?? date('Y-m-d');
 $dataValida = is_string($dataChamada)
     ? DateTime::createFromFormat('!Y-m-d', $dataChamada)
@@ -23,9 +25,10 @@ $chamadaSalva = $chamada !== false;
 
 if ($chamadaSalva) {
     $consultaPessoas = $pdo->prepare("
-        SELECT id_pessoa, nome_pessoa AS nome, tipo_pessoa AS tipo, presente, 1 AS ja_salvo
-        FROM chamada_presencas
-        WHERE id_chamada = :id_chamada
+        SELECT cp.id_pessoa, cp.nome_pessoa AS nome, cp.tipo_pessoa AS tipo, cp.presente, p.data_nascimento, 1 AS ja_salvo
+        FROM chamada_presencas cp
+        LEFT JOIN pessoas p ON p.id_pessoa = cp.id_pessoa
+        WHERE cp.id_chamada = :id_chamada
     ");
     $consultaPessoas->execute([':id_chamada' => $chamada['id_chamada']]);
     $pessoas = $consultaPessoas->fetchAll();
@@ -36,7 +39,7 @@ if ($chamadaSalva) {
     }
 
     $pessoasAtivas = $pdo->query("
-        SELECT id_pessoa, nome, tipo, 0 AS presente, 0 AS ja_salvo
+        SELECT id_pessoa, nome, tipo, data_nascimento, 0 AS presente, 0 AS ja_salvo
         FROM pessoas
         WHERE status = 'ativo' AND tipo = 'embaixador'
     ")->fetchAll();
@@ -52,7 +55,7 @@ if ($chamadaSalva) {
     });
 } else {
     $pessoas = $embaixada->list("
-        SELECT id_pessoa, nome, tipo, 0 AS presente, 0 AS ja_salvo
+        SELECT id_pessoa, nome, tipo, data_nascimento, 0 AS presente, 0 AS ja_salvo
         FROM pessoas
         WHERE status = 'ativo' AND tipo = 'embaixador'
         ORDER BY nome ASC
@@ -269,6 +272,7 @@ $quantidadePresentes = count(array_filter($pessoas, function ($pessoa) {
                     $tipo = htmlspecialchars(ucfirst(str_replace('_', ' ', $pessoa['tipo'] ?? '')), ENT_QUOTES, 'UTF-8');
                     $presente = (int) $pessoa['presente'] === 1;
                     $novoNaLista = $chamadaSalva && (int) $pessoa['ja_salvo'] === 0;
+                    $categoria = obterCategoriaEmbaixador($pessoa['data_nascimento'] ?? null, $dataChamada);
                     ?>
                     <label class="attendance-row<?php echo $presente ? ' is-present' : ''; ?>" data-name="<?php echo $nome; ?>">
                         <input type="hidden" name="participantes[]" value="<?php echo $idPessoa; ?>">
@@ -278,6 +282,7 @@ $quantidadePresentes = count(array_filter($pessoas, function ($pessoa) {
                         <?php if ($novoNaLista): ?>
                             <span class="badge text-bg-info">Novo na lista</span>
                         <?php endif; ?>
+                        <span class="badge text-bg-primary"><?php echo htmlspecialchars($categoria, ENT_QUOTES, 'UTF-8'); ?></span>
                         <span class="badge text-bg-light"><?php echo $tipo; ?></span>
                     </label>
                 <?php endforeach; ?>

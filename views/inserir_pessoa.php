@@ -33,17 +33,32 @@ if (!isset($nome)) {
 $permiteAlterarTipo = ($nivelAtual === 'admin' || $nivelAtual === 'conselheiro');
 $tipoEscolhido = $nivelAtual === 'responsavel' ? 'embaixador' : ($tipo ?? 'embaixador');
 $responsaveis = [];
+$idResponsavelSelecionado = 0;
+$permiteSelecionarResponsavel = in_array($nivelAtual, ['admin', 'conselheiro'], true);
 
-if ($nivelAtual === 'conselheiro' && !$idPessoa) {
+if ($permiteSelecionarResponsavel) {
     $responsaveis = $embaixada->list(
         "SELECT DISTINCT pessoas.id_pessoa, pessoas.nome
          FROM pessoas
          LEFT JOIN usuarios ON usuarios.id_usuario = pessoas.id_usuario
          WHERE pessoas.status = 'ativo'
+           AND pessoas.id_pessoa <> " . (int) $idPessoa . "
            AND (pessoas.tipo IN ('responsavel', 'conselheiro')
                 OR usuarios.nivel IN ('responsavel', 'conselheiro'))
          ORDER BY pessoas.nome ASC"
     );
+
+    if ($idPessoa && $tipoEscolhido === 'embaixador') {
+        $consultaResponsavelAtual = $embaixada->pdo()->prepare(
+            "SELECT id_responsavel
+             FROM responsavel_embaixador
+             WHERE id_embaixador = :id_embaixador AND ativo = 1
+             ORDER BY id_relacao ASC
+             LIMIT 1"
+        );
+        $consultaResponsavelAtual->execute([':id_embaixador' => (int) $idPessoa]);
+        $idResponsavelSelecionado = (int) ($consultaResponsavelAtual->fetchColumn() ?: 0);
+    }
 }
 ?>
 
@@ -55,6 +70,12 @@ if ($nivelAtual === 'conselheiro' && !$idPessoa) {
         </div>
         <a href="index.php?pagina=pessoas" class="btn btn-outline-secondary">Voltar</a>
     </div>
+
+    <?php if (($_GET['erro'] ?? '') === 'responsavel'): ?>
+        <div class="alert alert-danger">O responsável selecionado não está ativo ou não pode ser vinculado. Revise a seleção.</div>
+    <?php elseif (($_GET['erro'] ?? '') === 'salvar'): ?>
+        <div class="alert alert-danger">Não foi possível salvar as alterações. Tente novamente.</div>
+    <?php endif; ?>
 
     <form action="<?php echo $acao; ?>" method="post">
         <?php if ($idPessoa): ?>
@@ -81,18 +102,28 @@ if ($nivelAtual === 'conselheiro' && !$idPessoa) {
                 <?php endif; ?>
             </div>
 
-            <?php if ($nivelAtual === 'conselheiro' && !$idPessoa): ?>
-                <div class="col-md-6">
-                    <label for="id_responsavel" class="form-label">Responsável</label>
-                    <select class="form-select" id="id_responsavel" name="id_responsavel" required>
-                        <option value="">Selecione o responsável</option>
+            <?php if ($permiteSelecionarResponsavel): ?>
+                <div class="col-md-6<?php echo $tipoEscolhido !== 'embaixador' ? ' d-none' : ''; ?>" id="campo-responsavel">
+                    <label for="id_responsavel" class="form-label">Responsável ou conselheiro</label>
+                    <select
+                        class="form-select"
+                        id="id_responsavel"
+                        name="id_responsavel"
+                        data-obrigatorio="<?php echo $nivelAtual === 'conselheiro' ? '1' : '0'; ?>"
+                        <?php echo $nivelAtual === 'conselheiro' ? 'required' : ''; ?>
+                    >
+                        <option value=""><?php echo $nivelAtual === 'conselheiro' ? 'Selecione o responsável' : 'Sem vínculo'; ?></option>
                         <?php foreach ($responsaveis as $responsavel): ?>
-                            <option value="<?php echo (int) $responsavel['id_pessoa']; ?>">
+                            <option value="<?php echo (int) $responsavel['id_pessoa']; ?>" <?php echo $idResponsavelSelecionado === (int) $responsavel['id_pessoa'] ? 'selected' : ''; ?>>
                                 <?php echo htmlspecialchars($responsavel['nome']); ?>
                             </option>
                         <?php endforeach; ?>
                     </select>
-                    <div class="form-text">Selecione um responsável ou conselheiro para vincular o novo embaixador.</div>
+                    <div class="form-text">
+                        <?php echo $nivelAtual === 'conselheiro'
+                            ? 'Selecione um responsável ou conselheiro para vincular o embaixador.'
+                            : 'Opcional. Escolha um responsável ou conselheiro para vincular o embaixador.'; ?>
+                    </div>
                 </div>
             <?php endif; ?>
 
@@ -141,3 +172,22 @@ if ($nivelAtual === 'conselheiro' && !$idPessoa) {
         </div>
     </form>
 </div>
+
+<?php if ($permiteSelecionarResponsavel): ?>
+    <script>
+        (function () {
+            const tipo = document.getElementById('tipo');
+            const campoResponsavel = document.getElementById('campo-responsavel');
+            const responsavel = document.getElementById('id_responsavel');
+
+            function atualizarCampoResponsavel() {
+                const mostrar = tipo.value === 'embaixador';
+                campoResponsavel.classList.toggle('d-none', !mostrar);
+                responsavel.required = mostrar && responsavel.dataset.obrigatorio === '1';
+            }
+
+            tipo.addEventListener('change', atualizarCampoResponsavel);
+            atualizarCampoResponsavel();
+        })();
+    </script>
+<?php endif; ?>
