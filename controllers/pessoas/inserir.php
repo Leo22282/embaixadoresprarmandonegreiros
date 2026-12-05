@@ -3,6 +3,7 @@ session_start();
 require_once '../../db/db.php';
 require_once '../../helpers/FotosPessoa.php';
 require_once '../../helpers/VinculosEmbaixadores.php';
+require_once '../../helpers/UsuarioPessoa.php';
 
 $embaixada = new Embaixada;
 $pdo = $embaixada->pdo();
@@ -16,6 +17,7 @@ $dataNascimento = trim($_POST['data_nascimento'] ?? '');
 $genero = trim($_POST['genero'] ?? '');
 $status = trim($_POST['status'] ?? 'ativo');
 $observacao = trim($_POST['observacao'] ?? '');
+$senhaInformada = trim($_POST['senha'] ?? '');
 $fotoNova = null;
 
 if ($nome === '') {
@@ -36,6 +38,23 @@ if (!in_array($tipo, ['responsavel', 'embaixador', 'conselheiro'], true)) {
     exit;
 }
 
+if ($tipo === 'embaixador' && !UsuarioPessoa::dataNascimentoValida($dataNascimento)) {
+    header('Location: ../../index.php?pagina=inserir_pessoa&erro=data_nascimento');
+    exit;
+}
+
+if ($tipo === 'responsavel' && UsuarioPessoa::telefoneEmDigitos($telefone) === '') {
+    header('Location: ../../index.php?pagina=inserir_pessoa&erro=telefone');
+    exit;
+}
+
+if ($tipo === 'conselheiro' && $senhaInformada === '') {
+    header('Location: ../../index.php?pagina=inserir_pessoa&erro=senha');
+    exit;
+}
+
+$senhaUsuario = UsuarioPessoa::senhaInicial($tipo, $dataNascimento, $telefone, $senhaInformada);
+
 try {
     $arquivoFoto = FotosPessoa::uploadRecebido($_FILES);
     if ($arquivoFoto !== null) {
@@ -49,10 +68,13 @@ try {
     exit;
 }
 
-$idUsuario = $_SESSION['id_usuario'] ?? null;
+$idUsuarioOperador = $_SESSION['id_usuario'] ?? null;
 
 try {
     $pdo->beginTransaction();
+
+    $usuarioCriado = UsuarioPessoa::criar($pdo, $nome, $tipo, $senhaUsuario, $status === 'ativo');
+    $idUsuarioPessoa = $usuarioCriado['id_usuario'];
 
     $stmt = $pdo->prepare("
         INSERT INTO pessoas
@@ -61,7 +83,7 @@ try {
             (:id_usuario, :nome, :tipo, :telefone, :email, :data_nascimento, :genero, :status, :observacao, :foto)
     ");
     $stmt->execute([
-        ':id_usuario' => $idUsuario,
+        ':id_usuario' => $idUsuarioPessoa,
         ':nome' => $nome,
         ':tipo' => $tipo,
         ':telefone' => $telefone,
@@ -89,7 +111,7 @@ try {
         ");
         $pessoaResponsavel->execute([
             ':id_pessoa' => $idResponsavel,
-            ':id_usuario' => $idUsuario,
+            ':id_usuario' => $idUsuarioOperador,
         ]);
         if (!$pessoaResponsavel->fetchColumn()) {
             $pessoaResponsavel = $pdo->prepare("
@@ -102,7 +124,7 @@ try {
                 LIMIT 1
             ");
             $pessoaResponsavel->execute([
-                ':id_usuario' => $idUsuario,
+                ':id_usuario' => $idUsuarioOperador,
                 ':id_embaixador' => $idPessoa,
             ]);
             $idResponsavel = (int) ($pessoaResponsavel->fetchColumn() ?: 0);
@@ -153,5 +175,5 @@ try {
     exit;
 }
 
-header('Location: ../../index.php?pagina=pessoas&sucesso=1');
+header('Location: ../../index.php?pagina=inserir_pessoa&id=' . $idPessoa . '&usuario_criado=1');
 exit;

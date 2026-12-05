@@ -1,11 +1,15 @@
 <?php
 require_once __DIR__ . '/../helpers/VinculosEmbaixadores.php';
+require_once __DIR__ . '/../helpers/UsuarioPessoa.php';
 
 $nivelAtual = $_SESSION['nivel'] ?? 'embaixador';
 $acao = 'controllers/pessoas/inserir.php';
 $idPessoa = isset($_GET['id']) ? (int) $_GET['id'] : null;
+$editandoProprioCadastro = $idPessoa && $idPessoa === (int) ($_SESSION['id_pessoa'] ?? 0);
 $dadosPessoa = null;
-$nivelVinculoPessoa = $nivelAtual;
+$contaPessoa = null;
+$contaPrecisaCriar = true;
+$tipoOriginal = '';
 
 if ($idPessoa) {
     $dadosPessoa = $embaixada->list("SELECT * FROM pessoas WHERE id_pessoa = " . $idPessoa);
@@ -14,6 +18,7 @@ if ($idPessoa) {
         $acao = 'controllers/pessoas/editar.php';
         $nome = $dadosPessoa['nome'];
         $tipo = $dadosPessoa['tipo'];
+        $tipoOriginal = $tipo;
         $telefone = $dadosPessoa['telefone'] ?? '';
         $email = $dadosPessoa['email'] ?? '';
         $dataNascimento = $dadosPessoa['data_nascimento'] ?? '';
@@ -23,12 +28,21 @@ if ($idPessoa) {
         $foto = $dadosPessoa['foto'] ?? null;
 
         if (!empty($dadosPessoa['id_usuario'])) {
-            $consultaNivelVinculo = $embaixada->pdo()->prepare(
-                'SELECT nivel FROM usuarios WHERE id_usuario = :id_usuario'
-            );
-            $consultaNivelVinculo->execute([':id_usuario' => $dadosPessoa['id_usuario']]);
-            $nivelVinculoPessoa = $consultaNivelVinculo->fetchColumn() ?: '';
+            $consultaConta = $embaixada->pdo()->prepare("
+                SELECT u.id_usuario, u.login, u.nivel,
+                       (SELECT COUNT(*) FROM pessoas p WHERE p.id_usuario = u.id_usuario) AS quantidade_pessoas
+                FROM usuarios u
+                WHERE u.id_usuario = :id_usuario
+            ");
+            $consultaConta->execute([':id_usuario' => $dadosPessoa['id_usuario']]);
+            $contaPessoa = $consultaConta->fetch() ?: null;
         }
+
+        $contaPrecisaCriar = !$contaPessoa
+            || (int) $contaPessoa['quantidade_pessoas'] > 1
+            || $contaPessoa['nivel'] !== $tipoOriginal;
+    } else {
+        $idPessoa = null;
     }
 }
 
@@ -45,7 +59,11 @@ if (!isset($nome)) {
 }
 
 $permiteAlterarTipo = ($nivelAtual === 'admin' || $nivelAtual === 'conselheiro');
-$tipoEscolhido = $nivelAtual === 'responsavel' ? 'embaixador' : ($tipo ?? 'embaixador');
+$tipoEscolhido = $nivelAtual === 'responsavel' && !$editandoProprioCadastro
+    ? 'embaixador'
+    : ($tipo ?? 'embaixador');
+$senhaObrigatoria = $tipoEscolhido === 'conselheiro'
+    && (!$idPessoa || $contaPrecisaCriar || $tipoOriginal !== 'conselheiro');
 $permiteGerenciarVinculos = in_array($nivelAtual, ['admin', 'conselheiro'], true);
 $responsaveis = $permiteGerenciarVinculos
     ? VinculosEmbaixadores::listarResponsaveis($embaixada->pdo(), (int) $idPessoa)
@@ -59,8 +77,7 @@ $responsaveisSelecionados = $idPessoa
 $embaixadoresSelecionados = $idPessoa
     ? VinculosEmbaixadores::idsEmbaixadores($embaixada->pdo(), (int) $idPessoa)
     : [];
-$mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheiro'], true)
-    || ($nivelVinculoPessoa === 'admin' && $tipoEscolhido === 'embaixador');
+$mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheiro'], true);
 ?>
 
 <div class="card p-4">
@@ -72,12 +89,28 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
         <a href="index.php?pagina=pessoas" class="btn btn-outline-secondary">Voltar</a>
     </div>
 
-    <?php if (($_GET['erro'] ?? '') === 'responsavel'): ?>
+    <?php if (($_GET['erro'] ?? '') === 'data_nascimento'): ?>
+        <div class="alert alert-danger">Informe uma data de nascimento válida para o embaixador.</div>
+    <?php elseif (($_GET['erro'] ?? '') === 'telefone'): ?>
+        <div class="alert alert-danger">Informe um telefone com números para o responsável.</div>
+    <?php elseif (($_GET['erro'] ?? '') === 'senha'): ?>
+        <div class="alert alert-danger">Informe uma senha para criar o usuário conselheiro.</div>
+    <?php elseif (($_GET['erro'] ?? '') === 'responsavel'): ?>
         <div class="alert alert-danger">Um ou mais perfis selecionados não estão ativos ou não podem ser vinculados. Revise as seleções.</div>
     <?php elseif (($_GET['erro'] ?? '') === 'foto'): ?>
         <div class="alert alert-danger">Não foi possível enviar a foto. Use uma imagem JPEG, PNG, GIF ou WebP de até 5 MB.</div>
     <?php elseif (($_GET['erro'] ?? '') === 'salvar'): ?>
         <div class="alert alert-danger">Não foi possível salvar as alterações. Tente novamente.</div>
+    <?php endif; ?>
+    <?php if (($_GET['usuario_criado'] ?? '') === '1' && !empty($contaPessoa['login'])): ?>
+        <div class="alert alert-success">
+            Usuário de acesso criado. Login: <strong><?php echo htmlspecialchars($contaPessoa['login'], ENT_QUOTES, 'UTF-8'); ?></strong>
+        </div>
+    <?php endif; ?>
+    <?php if ($idPessoa && $contaPrecisaCriar): ?>
+        <div class="alert alert-warning">
+            Este cadastro compartilha um usuário com outro perfil ou está sem usuário próprio. Ao salvar, será criado um login exclusivo para esta pessoa.
+        </div>
     <?php endif; ?>
 
     <form action="<?php echo $acao; ?>" method="post" enctype="multipart/form-data">
@@ -103,9 +136,52 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
                         <option value="conselheiro" <?php echo ($tipo ?? '') === 'conselheiro' ? 'selected' : ''; ?>>Conselheiro</option>
                     </select>
                 <?php else: ?>
-                    <input type="text" class="form-control" value="Embaixador" readonly>
-                    <input type="hidden" name="tipo" value="embaixador">
+                    <?php
+                    $rotulosTipo = [
+                        'responsavel' => 'Responsável',
+                        'conselheiro' => 'Conselheiro',
+                        'embaixador' => 'Embaixador',
+                    ];
+                    ?>
+                    <input type="text" class="form-control" id="tipo-display" value="<?php echo htmlspecialchars($rotulosTipo[$tipoEscolhido] ?? 'Embaixador', ENT_QUOTES, 'UTF-8'); ?>" readonly>
+                    <input type="hidden" id="tipo" name="tipo" value="<?php echo htmlspecialchars($tipoEscolhido, ENT_QUOTES, 'UTF-8'); ?>">
                 <?php endif; ?>
+            </div>
+
+            <div class="col-md-6">
+                <label for="login-acesso" class="form-label">Login de acesso</label>
+                <input
+                    type="text"
+                    class="form-control"
+                    id="login-acesso"
+                    value="<?php echo !$contaPrecisaCriar && !empty($contaPessoa['login']) ? htmlspecialchars($contaPessoa['login'], ENT_QUOTES, 'UTF-8') : ''; ?>"
+                    placeholder="<?php echo $contaPrecisaCriar ? 'Gerado automaticamente ao salvar' : ''; ?>"
+                    readonly
+                >
+                <div class="form-text">O login é criado automaticamente a partir do nome, com sufixo se necessário.</div>
+            </div>
+
+            <div class="col-md-6">
+                <label for="senha" class="form-label">Senha de acesso</label>
+                <input
+                    type="password"
+                    class="form-control"
+                    id="senha"
+                    name="senha"
+                    autocomplete="new-password"
+                    <?php echo $senhaObrigatoria ? 'required' : ''; ?>
+                >
+                <div class="form-text" id="senha-ajuda">
+                    <?php if ($idPessoa && !$contaPrecisaCriar): ?>
+                        Opcional: deixe em branco para manter a senha atual.
+                    <?php elseif ($tipoEscolhido === 'embaixador'): ?>
+                        Se deixar em branco, a senha será a data de nascimento somente com números.
+                    <?php elseif ($tipoEscolhido === 'responsavel'): ?>
+                        Se deixar em branco, a senha será o telefone somente com números.
+                    <?php else: ?>
+                        Obrigatória para criar o usuário conselheiro.
+                    <?php endif; ?>
+                </div>
             </div>
 
             <?php if ($permiteGerenciarVinculos): ?>
@@ -148,7 +224,7 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
 
             <div class="col-md-6">
                 <label for="telefone" class="form-label">Telefone</label>
-                <input type="text" class="form-control" id="telefone" name="telefone" value="<?php echo htmlspecialchars($telefone); ?>">
+                <input type="text" class="form-control" id="telefone" name="telefone" value="<?php echo htmlspecialchars($telefone); ?>"<?php echo $tipoEscolhido === 'responsavel' ? ' required' : ''; ?>>
             </div>
 
             <div class="col-md-6">
@@ -158,7 +234,7 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
 
             <div class="col-md-4">
                 <label for="data_nascimento" class="form-label">Data de nascimento</label>
-                <input type="date" class="form-control" id="data_nascimento" name="data_nascimento" value="<?php echo htmlspecialchars($dataNascimento); ?>">
+                <input type="date" class="form-control" id="data_nascimento" name="data_nascimento" value="<?php echo htmlspecialchars($dataNascimento); ?>"<?php echo $tipoEscolhido === 'embaixador' ? ' required' : ''; ?>>
             </div>
 
             <div class="col-md-4">
@@ -235,8 +311,7 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
             function atualizarCamposVinculos() {
                 const mostrarResponsaveis = tipo.value === 'embaixador';
                 const mostrarEmbaixadores = tipo.value === 'responsavel'
-                    || tipo.value === 'conselheiro'
-                    || (<?php echo json_encode($nivelVinculoPessoa === 'admin'); ?> && tipo.value === 'embaixador');
+                    || tipo.value === 'conselheiro';
 
                 campoResponsaveis.classList.toggle('d-none', !mostrarResponsaveis);
                 responsaveis.required = mostrarResponsaveis && responsaveis.dataset.obrigatorio === '1';
@@ -248,6 +323,43 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
         })();
     </script>
 <?php endif; ?>
+
+<script>
+    (function () {
+        const tipo = document.getElementById('tipo');
+        const telefone = document.getElementById('telefone');
+        const dataNascimento = document.getElementById('data_nascimento');
+        const senha = document.getElementById('senha');
+        const senhaAjuda = document.getElementById('senha-ajuda');
+        const pessoaExistente = <?php echo json_encode((bool) $idPessoa); ?>;
+        const contaPrecisaCriar = <?php echo json_encode($contaPrecisaCriar); ?>;
+        const tipoOriginal = <?php echo json_encode($tipoOriginal); ?>;
+
+        function atualizarRequisitos() {
+            const senhaCounselorObrigatoria = tipo.value === 'conselheiro'
+                && (!pessoaExistente || contaPrecisaCriar || tipoOriginal !== 'conselheiro');
+
+            dataNascimento.required = tipo.value === 'embaixador';
+            telefone.required = tipo.value === 'responsavel';
+            senha.required = senhaCounselorObrigatoria;
+
+            if (senhaCounselorObrigatoria) {
+                senhaAjuda.textContent = 'Obrigatória para criar ou separar o usuário conselheiro.';
+            } else if (pessoaExistente && !contaPrecisaCriar) {
+                senhaAjuda.textContent = 'Opcional: deixe em branco para manter a senha atual.';
+            } else if (tipo.value === 'embaixador') {
+                senhaAjuda.textContent = 'Se deixar em branco, a senha será a data de nascimento somente com números.';
+            } else if (tipo.value === 'responsavel') {
+                senhaAjuda.textContent = 'Se deixar em branco, a senha será o telefone somente com números.';
+            } else {
+                senhaAjuda.textContent = 'Informe a senha que será usada pelo conselheiro.';
+            }
+        }
+
+        tipo.addEventListener('change', atualizarRequisitos);
+        atualizarRequisitos();
+    })();
+</script>
 
 <script>
     (function () {

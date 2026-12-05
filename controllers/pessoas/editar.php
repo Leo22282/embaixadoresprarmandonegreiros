@@ -3,6 +3,7 @@ session_start();
 require_once '../../db/db.php';
 require_once '../../helpers/FotosPessoa.php';
 require_once '../../helpers/VinculosEmbaixadores.php';
+require_once '../../helpers/UsuarioPessoa.php';
 
 $embaixada = new Embaixada;
 $pdo = $embaixada->pdo();
@@ -17,6 +18,7 @@ $dataNascimento = trim($_POST['data_nascimento'] ?? '');
 $genero = trim($_POST['genero'] ?? '');
 $status = trim($_POST['status'] ?? 'ativo');
 $observacao = trim($_POST['observacao'] ?? '');
+$senhaInformada = trim($_POST['senha'] ?? '');
 $gerenciaVinculos = in_array($nivelAtual, ['admin', 'conselheiro'], true)
     && isset($_POST['gerenciar_vinculos']);
 $fotoNova = null;
@@ -26,7 +28,7 @@ if ($id <= 0 || $nome === '') {
     exit;
 }
 
-if ($nivelAtual === 'responsavel') {
+if ($nivelAtual === 'responsavel' && $id !== (int) ($_SESSION['id_pessoa'] ?? 0)) {
     $tipo = 'embaixador';
 }
 
@@ -49,15 +51,43 @@ try {
     }
 
     $fotoAtual = $pessoaAnterior['foto'] ?? null;
-    $nivelVinculoPessoa = '';
-    if (!empty($pessoaAnterior['id_usuario'])) {
-        $consultaNivel = $pdo->prepare('SELECT nivel FROM usuarios WHERE id_usuario = :id_usuario');
-        $consultaNivel->execute([':id_usuario' => $pessoaAnterior['id_usuario']]);
-        $nivelVinculoPessoa = $consultaNivel->fetchColumn() ?: '';
+    $idUsuarioAnterior = (int) ($pessoaAnterior['id_usuario'] ?? 0);
+    $contaAtual = null;
+    $nivelUsuarioAnterior = '';
+    if ($idUsuarioAnterior > 0) {
+        $consultaConta = $pdo->prepare("
+            SELECT u.nivel,
+                   (SELECT COUNT(*) FROM pessoas p WHERE p.id_usuario = u.id_usuario) AS quantidade_pessoas
+            FROM usuarios u
+            WHERE u.id_usuario = :id_usuario
+        ");
+        $consultaConta->execute([':id_usuario' => $idUsuarioAnterior]);
+        $contaAtual = $consultaConta->fetch() ?: null;
     }
+    $nivelUsuarioAnterior = $contaAtual['nivel'] ?? '';
+    $contaPrecisaCriar = !$contaAtual
+        || (int) $contaAtual['quantidade_pessoas'] > 1
+        || $contaAtual['nivel'] !== $pessoaAnterior['tipo'];
 } catch (Throwable $erro) {
     error_log('Erro ao preparar edição de pessoa: ' . $erro->getMessage());
     header('Location: ../../index.php?pagina=inserir_pessoa&id=' . $id . '&erro=salvar');
+    exit;
+}
+
+if ($tipo === 'embaixador' && !UsuarioPessoa::dataNascimentoValida($dataNascimento)) {
+    header('Location: ../../index.php?pagina=inserir_pessoa&id=' . $id . '&erro=data_nascimento');
+    exit;
+}
+
+if ($tipo === 'responsavel' && UsuarioPessoa::telefoneEmDigitos($telefone) === '') {
+    header('Location: ../../index.php?pagina=inserir_pessoa&id=' . $id . '&erro=telefone');
+    exit;
+}
+
+$senhaObrigatoria = $tipo === 'conselheiro'
+    && ($contaPrecisaCriar || $pessoaAnterior['tipo'] !== 'conselheiro');
+if ($senhaObrigatoria && $senhaInformada === '') {
+    header('Location: ../../index.php?pagina=inserir_pessoa&id=' . $id . '&erro=senha');
     exit;
 }
 
@@ -80,9 +110,42 @@ $fotoFinal = $fotoNova !== null ? $fotoNova : ($removerFoto ? null : $fotoAtual)
 try {
     $pdo->beginTransaction();
 
+    $usuarioCriado = false;
+    $idUsuarioFinal = $idUsuarioAnterior;
+    if ($contaPrecisaCriar) {
+        $senhaInicial = UsuarioPessoa::senhaInicial($tipo, $dataNascimento, $telefone, $senhaInformada);
+        $novaConta = UsuarioPessoa::criar($pdo, $nome, $tipo, $senhaInicial, $status === 'ativo');
+        $idUsuarioFinal = $novaConta['id_usuario'];
+        $usuarioCriado = true;
+    } else {
+        $hashSenha = null;
+        if ($senhaInformada !== '') {
+            $hashSenha = password_hash($senhaInformada, PASSWORD_DEFAULT);
+            if ($hashSenha === false) {
+                throw new RuntimeException('Não foi possível proteger a senha do usuário.');
+            }
+        }
+
+        $atualizaConta = $pdo->prepare(
+            $hashSenha === null
+                ? 'UPDATE usuarios SET nivel = :nivel, ativo = :ativo WHERE id_usuario = :id_usuario'
+                : 'UPDATE usuarios SET nivel = :nivel, senha = :senha, ativo = :ativo WHERE id_usuario = :id_usuario'
+        );
+        $dadosConta = [
+            ':nivel' => $tipo,
+            ':ativo' => $status === 'ativo' ? 1 : 0,
+            ':id_usuario' => $idUsuarioFinal,
+        ];
+        if ($hashSenha !== null) {
+            $dadosConta[':senha'] = $hashSenha;
+        }
+        $atualizaConta->execute($dadosConta);
+    }
+
     $stmt = $pdo->prepare("
         UPDATE pessoas
-        SET nome = :nome,
+        SET id_usuario = :id_usuario,
+            nome = :nome,
             tipo = :tipo,
             telefone = :telefone,
             email = :email,
@@ -94,6 +157,7 @@ try {
         WHERE id_pessoa = :id
     ");
     $stmt->execute([
+        ':id_usuario' => $idUsuarioFinal,
         ':nome' => $nome,
         ':tipo' => $tipo,
         ':telefone' => $telefone,
@@ -118,15 +182,14 @@ try {
             VinculosEmbaixadores::sincronizarResponsaveis($pdo, $id, []);
         }
 
-        $podeGerenciarEmbaixadores = in_array($tipo, ['responsavel', 'conselheiro'], true)
-            || ($nivelVinculoPessoa === 'admin' && $tipo === 'embaixador');
+        $podeGerenciarEmbaixadores = in_array($tipo, ['responsavel', 'conselheiro'], true);
 
         if ($podeGerenciarEmbaixadores) {
             $idsEmbaixadores = VinculosEmbaixadores::normalizarIds($_POST['id_embaixadores'] ?? []);
             VinculosEmbaixadores::validarEmbaixadores($pdo, $idsEmbaixadores, $id);
             VinculosEmbaixadores::sincronizarEmbaixadores($pdo, $id, $idsEmbaixadores);
         } elseif (in_array($pessoaAnterior['tipo'], ['responsavel', 'conselheiro'], true)
-            || $nivelVinculoPessoa === 'admin') {
+            || $nivelUsuarioAnterior === 'admin') {
             VinculosEmbaixadores::sincronizarEmbaixadores($pdo, $id, []);
         }
     }
@@ -155,6 +218,11 @@ try {
 
 if ($fotoAtual !== $fotoFinal) {
     FotosPessoa::remover($fotoAtual, $pastaImagens);
+}
+
+if ($usuarioCriado) {
+    header('Location: ../../index.php?pagina=inserir_pessoa&id=' . $id . '&usuario_criado=1');
+    exit;
 }
 
 header('Location: ../../index.php?pagina=pessoas&sucesso=1');
