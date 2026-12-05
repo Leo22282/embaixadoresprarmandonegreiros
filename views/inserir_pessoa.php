@@ -181,24 +181,8 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
 
             <div class="col-md-6">
                 <label for="foto" class="form-label">Foto</label>
-                <input type="file" class="form-control" id="foto" name="foto" accept="image/jpeg,image/png,image/gif,image/webp">
+                <input type="file" class="form-control" id="foto" name="foto" accept="image/*">
                 <div class="form-text">JPEG, PNG, GIF ou WebP. Tamanho máximo: 5 MB.</div>
-                <div class="d-flex flex-wrap gap-2 mt-2">
-                    <button type="button" class="btn btn-outline-primary btn-sm" id="abrir-camera">
-                        <i class="bi bi-camera"></i> Tirar foto agora
-                    </button>
-                    <button type="button" class="btn btn-success btn-sm d-none" id="capturar-foto">
-                        Capturar foto
-                    </button>
-                    <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="fechar-camera">
-                        Fechar câmera
-                    </button>
-                </div>
-                <div id="erro-camera" class="alert alert-warning mt-2 d-none" role="alert" aria-live="polite"></div>
-                <div id="camera-container" class="mt-2 d-none">
-                    <video id="camera-preview" class="rounded w-100" style="max-width: 24rem; max-height: 18rem; background: #111;" autoplay playsinline muted></video>
-                    <canvas id="camera-canvas" class="d-none"></canvas>
-                </div>
                 <img
                     id="previsualizacao-foto"
                     src="<?php echo !empty($foto) ? htmlspecialchars($foto, ENT_QUOTES, 'UTF-8') : ''; ?>"
@@ -207,7 +191,7 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
                     width="120"
                     height="120"
                 >
-                <div class="form-text">A câmera requer permissão do navegador.</div>
+                <div class="form-text">No Android, o seletor do dispositivo pode oferecer câmera e galeria.</div>
                 <?php if (!empty($foto)): ?>
                     <div class="d-flex align-items-center gap-3 mt-2">
                         <label class="form-check-label">
@@ -260,39 +244,9 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
     (function () {
         const fotoInput = document.getElementById('foto');
         const preview = document.getElementById('previsualizacao-foto');
-        const video = document.getElementById('camera-preview');
-        const canvas = document.getElementById('camera-canvas');
-        const cameraContainer = document.getElementById('camera-container');
-        const abrirCamera = document.getElementById('abrir-camera');
-        const capturarFoto = document.getElementById('capturar-foto');
-        const fecharCamera = document.getElementById('fechar-camera');
-        const erroCamera = document.getElementById('erro-camera');
         const removerFoto = document.querySelector('[name="remover_foto"]');
         const fotoAtual = <?php echo json_encode($foto ?: null, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
-        let cameraStream = null;
         let previewUrl = null;
-
-        function mostrarErro(mensagem) {
-            erroCamera.textContent = mensagem;
-            erroCamera.classList.remove('d-none');
-        }
-
-        function limparErro() {
-            erroCamera.textContent = '';
-            erroCamera.classList.add('d-none');
-        }
-
-        function pararCamera() {
-            if (cameraStream) {
-                cameraStream.getTracks().forEach((track) => track.stop());
-                cameraStream = null;
-            }
-            video.srcObject = null;
-            cameraContainer.classList.add('d-none');
-            capturarFoto.classList.add('d-none');
-            fecharCamera.classList.add('d-none');
-            abrirCamera.classList.remove('d-none');
-        }
 
         fotoInput.addEventListener('change', function () {
             const arquivo = fotoInput.files[0];
@@ -316,69 +270,5 @@ $mostrarCampoEmbaixadores = in_array($tipoEscolhido, ['responsavel', 'conselheir
                 removerFoto.checked = false;
             }
         });
-
-        abrirCamera.addEventListener('click', async function () {
-            limparErro();
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                mostrarErro('Este navegador não permite acessar a câmera aqui. Use HTTPS ou localhost, ou escolha uma foto do dispositivo.');
-                return;
-            }
-
-            abrirCamera.disabled = true;
-            try {
-                cameraStream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: { ideal: 'environment' } },
-                    audio: false
-                });
-                video.srcObject = cameraStream;
-                await video.play();
-                cameraContainer.classList.remove('d-none');
-                capturarFoto.classList.remove('d-none');
-                fecharCamera.classList.remove('d-none');
-                abrirCamera.classList.add('d-none');
-            } catch (erro) {
-                pararCamera();
-                mostrarErro('Não foi possível acessar a câmera. Verifique a permissão do navegador e tente novamente.');
-            } finally {
-                abrirCamera.disabled = false;
-            }
-        });
-
-        capturarFoto.addEventListener('click', function () {
-            limparErro();
-            if (!video.videoWidth || !video.videoHeight) {
-                mostrarErro('A câmera ainda está iniciando. Aguarde um instante e tente novamente.');
-                return;
-            }
-
-            const escala = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
-            canvas.width = Math.round(video.videoWidth * escala);
-            canvas.height = Math.round(video.videoHeight * escala);
-            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-            canvas.toBlob(function (blob) {
-                if (!blob) {
-                    mostrarErro('Não foi possível capturar a foto. Tente novamente.');
-                    return;
-                }
-                if (blob.size > 5242880) {
-                    mostrarErro('A foto capturada excede 5 MB. Tente novamente ou escolha uma imagem menor.');
-                    return;
-                }
-
-                try {
-                    const arquivo = new File([blob], 'foto-cadastro.jpg', { type: 'image/jpeg' });
-                    const transferencia = new DataTransfer();
-                    transferencia.items.add(arquivo);
-                    fotoInput.files = transferencia.files;
-                    fotoInput.dispatchEvent(new Event('change', { bubbles: true }));
-                    pararCamera();
-                } catch (erro) {
-                    mostrarErro('Este navegador não permite anexar a foto capturada. Escolha uma imagem do dispositivo.');
-                }
-            }, 'image/jpeg', 0.9);
-        });
-
-        fecharCamera.addEventListener('click', pararCamera);
-        window.addEventListener('pagehide', pararCamera);
     })();
 </script>
